@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14171f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Söz Çıkar</title>
+<style>
+  :root {
+    --bg: #14171f; --panel: #1c212c; --line: #2c3342; --ink: #e9ecf3; --mute: #8b94a8;
+    --accent: #7fd1c7; --accent-ink: #0d2421; --err: #ff8a7a;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f3f1ec; --panel: #fff; --line: #dcd8ce; --ink: #1d2230; --mute: #6b7285; --accent: #1f7a70; --accent-ink: #fff; --err: #b3352a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 Georgia, "Iowan Old Style", serif; }
+  main { max-width: 680px; margin: 0 auto; padding: calc(32px + env(safe-area-inset-top)) 18px calc(80px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 1.9rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--mute); margin: 0 0 24px; font-family: system-ui, sans-serif; font-size: 0.95rem; }
+  .drop { display: block; border: 2px dashed var(--line); border-radius: 14px; padding: 34px 16px; text-align: center; cursor: pointer; background: var(--panel); font-family: system-ui, sans-serif; }
+  .drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); }
+  .drop strong { display: block; font-size: 1.05rem; margin-bottom: 4px; word-break: break-word; }
+  .drop span { color: var(--mute); font-size: 0.9rem; }
+  .drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; font-family: system-ui, sans-serif; }
+  .grid div { display: flex; flex-direction: column; gap: 4px; }
+  label { color: var(--mute); font-size: 0.85rem; }
+  select { width: 100%; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; font-size: 1rem; }
+  button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 10px; padding: 13px 18px; font: 600 1rem system-ui, sans-serif; cursor: pointer; }
+  button.full { width: 100%; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 500; padding: 10px 14px; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  audio { width: 100%; margin-top: 14px; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 12px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #status { font-family: system-ui, sans-serif; color: var(--mute); margin: 14px 0 0; min-height: 1.5em; font-size: 0.92rem; }
+  #status.err { color: var(--err); }
+  .lyrics { margin-top: 20px; }
+  .line { display: grid; grid-template-columns: 48px 1fr; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+  .line:hover { background: var(--panel); }
+  .line.now { background: var(--panel); color: var(--accent); }
+  .t { font: 0.8rem/1.9 ui-monospace, Menlo, monospace; color: var(--mute); }
+  .tools { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
+  .note { font: 0.8rem/1.5 system-ui, sans-serif; color: var(--mute); margin-top: 28px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Söz Çıkar</h1>
+  <p class="sub">Şarkıyı seç, sözler zaman damgasıyla yazıya dökülsün. Her şey cihazında işlenir, şarkın hiçbir yere yüklenmez.</p>
+
+  <label class="drop" id="drop">
+    <strong id="dropTitle">Şarkıyı seç veya buraya bırak</strong>
+    <span>mp3, wav, m4a, flac, ogg</span>
+    <input type="file" id="file" accept="audio/*,video/mp4">
+  </label>
+
+  <audio id="player" controls hidden></audio>
+
+  <div class="grid">
+    <div>
+      <label for="lang">Şarkı dili</label>
+      <select id="lang">
+        <option value="">Otomatik algıla</option>
+        <option value="turkish">Türkçe</option>
+        <option value="english">İngilizce</option>
+        <option value="german">Almanca</option>
+        <option value="french">Fransızca</option>
+        <option value="spanish">İspanyolca</option>
+        <option value="arabic">Arapça</option>
+        <option value="russian">Rusça</option>
+      </select>
+    </div>
+    <div>
+      <label for="model">Kalite</label>
+      <select id="model">
+        <option value="Xenova/whisper-tiny">Hızlı (~40 MB)</option>
+        <option value="Xenova/whisper-base" selected>Dengeli (~80 MB)</option>
+        <option value="Xenova/whisper-small">En doğru (~250 MB)</option>
+      </select>
+    </div>
+  </div>
+
+  <button class="full" id="go" disabled>Sözleri çıkar</button>
+  <div class="bar" id="barWrap" hidden><i id="bar"></i></div>
+  <div id="status" role="status" aria-live="polite"></div>
+
+  <section class="lyrics" id="lyrics" hidden></section>
+  <div class="tools" id="tools" hidden>
+    <button class="ghost" id="copy">Kopyala</button>
+    <button class="ghost" id="share" hidden>Paylaş</button>
+    <button class="ghost" id="dlTxt">.txt indir</button>
+    <button class="ghost" id="dlLrc">.lrc indir</button>
+  </div>
+
+  <p class="note">İlk kullanımda seçtiğin yapay zekâ modeli bir kez indirilir (Wi-Fi önerilir), sonra internetsiz çalışır. Telefonda uzun şarkılar birkaç dakika sürebilir; işlem bitene kadar uygulamayı açık tut. Kalite arttıkça süre ve bellek kullanımı da artar, telefon donarsa "Hızlı" veya "Dengeli" seç.</p>
+</main>
+
+<script type="module">
+import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2";
+
+env.allowLocalModels = false;
+env.backends.onnx.wasm.proxy = true; // ağır işi arka plan işçisine taşır, arayüz donmaz
+
+const $ = (id) => document.getElementById(id);
+let file = null, segments = [], asr = null, asrName = null, busy = false;
+
+const setStatus = (t, err) => { $("status").textContent = t; $("status").className = err ? "err" : ""; };
+const setBar = (p) => { $("barWrap").hidden = p == null; if (p != null) $("bar").style.width = Math.max(0, Math.min(100, p)) + "%"; };
+const mmss = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+const lrcTime = (s) => "[" + mmss(s) + "." + String(Math.round((s % 1) * 100)).padStart(2, "0") + "]";
+
+function pick(f) {
+  if (!f) return;
+  file = f;
+  $("dropTitle").textContent = f.name;
+  $("player").src = URL.createObjectURL(f);
+  $("player").hidden = false;
+  $("go").disabled = false;
+  setStatus("");
+}
+$("file").onchange = (e) => pick(e.target.files[0]);
+$("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); pick(e.dataTransfer.files[0]); };
+
+async function loadModel(name) {
+  if (asr && asrName === name) return;
+  asr = null;
+  const files = {};
+  setStatus("Yapay zekâ modeli hazırlanıyor…");
+  setBar(0);
+  asr = await pipeline("automatic-speech-recognition", name, {
+    progress_callback: (p) => {
+      if (p.status === "progress" && p.total) {
+        files[p.file] = { l: p.loaded, t: p.total };
+        const vals = Object.values(files);
+        const l = vals.reduce((a, b) => a + b.l, 0), t = vals.reduce((a, b) => a + b.t, 0);
+        setBar((l / t) * 100);
+        setStatus("Model indiriliyor: " + (l / 1048576).toFixed(0) + " / " + (t / 1048576).toFixed(0) + " MB");
+      }
+    },
+  });
+  asrName = name;
+}
+
+async function decode(f) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ sampleRate: 16000 });
+  try {
+    const audio = await ctx.decodeAudioData(await f.arrayBuffer());
+    const n = audio.numberOfChannels, len = audio.length;
+    const mono = new Float32Array(len);
+    for (let c = 0; c < n; c++) {
+      const d = audio.getChannelData(c);
+      for (let i = 0; i < len; i++) mono[i] += d[i] / n;
+    }
+    return { data: mono, seconds: len / audio.sampleRate };
+  } finally {
+    ctx.close();
+  }
+}
+
+$("go").onclick = async () => {
+  if (!file || busy) return;
+  busy = true; $("go").disabled = true;
+  $("lyrics").hidden = true; $("tools").hidden = true;
+  let lock = null, timer = null;
+  try {
+    try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+    await loadModel($("model").value);
+    setBar(null);
+    setStatus("Şarkı çözümleniyor…");
+    const { data, seconds } = await decode(file);
+
+    const t0 = Date.now();
+    timer = setInterval(() => setStatus("Sözler çıkarılıyor… " + Math.round((Date.now() - t0) / 1000) + " sn (şarkı " + mmss(seconds) + ")"), 1000);
+
+    const opts = { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, task: "transcribe" };
+    if ($("lang").value) opts.language = $("lang").value;
+    const out = await asr(data, opts);
+
+    segments = (out.chunks || [])
+      .map((c) => ({ start: c.timestamp[0] ?? 0, end: c.timestamp[1] ?? seconds, text: c.text.trim() }))
+      .filter((s) => s.text);
+    if (!segments.length) { setStatus("Söz bulunamadı. Şarkı enstrümantal olabilir veya vokal çok kısık.", true); return; }
+    render();
+    setStatus(segments.length + " satır bulundu.");
+  } catch (e) {
+    console.error(e);
+    setStatus("Hata: " + (e.message || e) + " — daha küçük bir kalite seçip tekrar dene.", true);
+  } finally {
+    clearInterval(timer); setBar(null);
+    try { lock?.release(); } catch {}
+    busy = false; $("go").disabled = false;
+  }
+};
+
+function render() {
+  const box = $("lyrics");
+  box.innerHTML = "";
+  segments.forEach((s, i) => {
+    const d = document.createElement("div");
+    d.className = "line"; d.id = "l" + i;
+    const t = document.createElement("span"); t.className = "t"; t.textContent = mmss(s.start);
+    const x = document.createElement("span"); x.textContent = s.text;
+    d.append(t, x);
+    d.onclick = () => { $("player").currentTime = s.start; $("player").play(); };
+    box.append(d);
+  });
+  box.hidden = false; $("tools").hidden = false;
+  if (navigator.share) $("share").hidden = false;
+}
+
+$("player").ontimeupdate = () => {
+  const t = $("player").currentTime;
+  const idx = segments.findIndex((s) => t >= s.start && t < s.end);
+  document.querySelectorAll(".line.now").forEach((n) => n.classList.remove("now"));
+  if (idx >= 0) $("l" + idx)?.classList.add("now");
+};
+
+const plain = () => segments.map((s) => s.text).join("\n");
+const lrc = () => segments.map((s) => lrcTime(s.start) + s.text).join("\n");
+const base = () => (file?.name || "sozler").replace(/\.[^.]+$/, "");
+function save(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  a.download = name; a.click();
+}
+$("copy").onclick = async () => { await navigator.clipboard.writeText(plain()); setStatus("Kopyalandı."); };
+$("share").onclick = () => navigator.share({ title: base(), text: plain() }).catch(() => {});
+$("dlTxt").onclick = () => save(base() + ".txt", plain());
+$("dlLrc").onclick = () => save(base() + ".lrc", lrc());
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
