@@ -107,7 +107,7 @@
 import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2";
 
 env.allowLocalModels = false;
-env.backends.onnx.wasm.proxy = true; // ağır işi arka plan işçisine taşır, arayüz donmaz
+env.backends.onnx.wasm.numThreads = 1; // telefonlarda en sorunsuz ayar
 
 const $ = (id) => document.getElementById(id);
 let file = null, segments = [], asr = null, asrName = null, busy = false;
@@ -138,13 +138,15 @@ async function loadModel(name) {
   setStatus("Yapay zekâ modeli hazırlanıyor…");
   setBar(0);
   asr = await pipeline("automatic-speech-recognition", name, {
+    device: "wasm", dtype: "q8",
     progress_callback: (p) => {
       if (p.status === "progress" && p.total) {
         files[p.file] = { l: p.loaded, t: p.total };
         const vals = Object.values(files);
         const l = vals.reduce((a, b) => a + b.l, 0), t = vals.reduce((a, b) => a + b.t, 0);
         setBar((l / t) * 100);
-        setStatus("Model indiriliyor: " + (l / 1048576).toFixed(0) + " / " + (t / 1048576).toFixed(0) + " MB");
+        if (l >= t * 0.995) setStatus("Model indirildi, başlatılıyor… (bir dakikaya kadar sürebilir, uygulamayı kapatma)");
+        else setStatus("Model indiriliyor: " + (l / 1048576).toFixed(0) + " / " + (t / 1048576).toFixed(0) + " MB");
       }
     },
   });
@@ -195,7 +197,10 @@ $("go").onclick = async () => {
     setStatus(segments.length + " satır bulundu.");
   } catch (e) {
     console.error(e);
-    setStatus("Hata: " + (e.message || e) + " — daha küçük bir kalite seçip tekrar dene.", true);
+    const m = typeof e === "number" || /^\d+$/.test(String(e?.message ?? e))
+      ? "Telefonun belleği yetmedi. Sayfayı yenileyip kaliteyi \"Hızlı\" yap."
+      : "Hata: " + (e?.message || e) + " — sayfayı yenileyip \"Hızlı\" kaliteyle dene.";
+    setStatus(m, true);
   } finally {
     clearInterval(timer); setBar(null);
     try { lock?.release(); } catch {}
@@ -239,6 +244,7 @@ $("share").onclick = () => navigator.share({ title: base(), text: plain() }).cat
 $("dlTxt").onclick = () => save(base() + ".txt", plain());
 $("dlLrc").onclick = () => save(base() + ".lrc", lrc());
 
+window.addEventListener("unhandledrejection", (ev) => { if (busy) setStatus("Hata: " + (ev.reason?.message || ev.reason), true); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
